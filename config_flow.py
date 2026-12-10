@@ -1,94 +1,107 @@
-"""Config flow for sp108e_ws2815 integration."""
-import logging
-import voluptuous as vol
+"""Configuration flow for SP108E controllers."""
 
-from homeassistant import config_entries, core, exceptions
-from homeassistant.data_entry_flow import FlowResult
+import socket
+from typing import Any
+
+import probatio as vol
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
+from homeassistant.const import CONF_HOST, CONF_NAME
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .pyledshop import WifiLedShopLight
+from .options_flow import OPTIONS_SCHEMA, OptionsFlowHandler
 
-_LOGGER = logging.getLogger(__name__)
-
-STEP_USER_DATA_SCHEMA = vol.Schema({
-    vol.Required("host"): str,
-    vol.Required("name"): str,
-    vol.Optional("effect", default="Solid (custom color)"): str,
-    vol.Optional("speed", default=255): vol.All(vol.Coerce(int), vol.Clamp(min=0, max=255)),
-})
-
-
-async def validate_input(hass: core.HomeAssistant, data: dict) -> dict:
-    """Validate the user input allows us to connect to the controller."""
-    try:
-        config = {
-            "effect": data.get("effect", "Solid (custom color)"),
-            "speed": data.get("speed", 255),
-        }
-        light = await hass.async_add_executor_job(
-            WifiLedShopLight, data["host"], data["name"], config
-        )
-        await hass.async_add_executor_job(light.update)
-    except ConnectionError as e:
-        _LOGGER.error("Failed to connect to SP108E controller at %s: %s", data["host"], str(e))
-        raise CannotConnect(str(e)) from e
-    except Exception as e:
-        _LOGGER.exception("Failed to connect to SP108E controller at %s", data["host"])
-        raise CannotConnect(f"Connection failed: {str(e)}") from e
-
-    return {
-        "title": data["name"],
-        "effect": data["effect"],
-        "speed": data["speed"],
+CONNECTION_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_HOST): str,
+        vol.Required(CONF_NAME, default="SP108E Controller"): str,
     }
+)
+USER_SCHEMA = CONNECTION_SCHEMA.extend(OPTIONS_SCHEMA.schema)
 
+
+def _test_tcp_connection(host: str) -> None:
+    """Test connectivity without blocking the event loop."""
+    with socket.create_connection((host, 8189), timeout=3):
+        pass
+
+
+async def validate_connection(hass: HomeAssistant, host: str) -> None:
+    """Check that the controller is reachable."""
+    try:
+        await hass.async_add_executor_job(_test_tcp_connection, host)
+    except OSError as err:
+        raise CannotConnect from err
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for sp108e_ws2815."""
+    """Handle a config flow for an SP108E controller."""
 
     VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
 
-    async def async_step_user(self, user_input=None) -> FlowResult:
-        """Handle the initial step."""
-        if user_input is None:
-            return self.async_show_form(
-                step_id="user", data_schema=STEP_USER_DATA_SCHEMA
-            )
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowHandler:
+        """Create the options flow."""
+        return OptionsFlowHandler()
 
-        errors = {}
-
-        try:
-            info = await validate_input(self.hass, user_input)
-        except CannotConnect:
-            errors["base"] = "cannot_connect"
-        except InvalidAuth:
-            errors["base"] = "invalid_auth"
-        except Exception:
-            _LOGGER.exception("Unexpected exception during config flow")
-            errors["base"] = "unknown"
-        else:
-            entry_data = {
-                "host": user_input["host"],
-                "name": user_input["name"],
-                "effect": user_input.get("effect", "Solid (custom color)"),
-                "speed": user_input.get("speed", 255),
-            }
-            return self.async_create_entry(title=info["title"], data=entry_data)
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set up a controller."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._async_abort_entries_match({CONF_HOST: user_input[CONF_HOST]})
+            try:
+                await validate_connection(self.hass, user_input[CONF_HOST])
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_create_entry(
+                    title=user_input[CONF_NAME], data=user_input
+                )
 
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                USER_SCHEMA, user_input or {}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the connection details of an existing controller."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if any(
+                other.entry_id != entry.entry_id
+                and other.data.get(CONF_HOST) == user_input[CONF_HOST]
+                for other in self._async_current_entries(include_ignore=False)
+            ):
+                return self.async_abort(reason="already_configured")
+            try:
+                await validate_connection(self.hass, user_input[CONF_HOST])
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates=user_input, title=user_input[CONF_NAME]
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                CONNECTION_SCHEMA, user_input or entry.data
+            ),
+            errors=errors,
         )
 
 
-class CannotConnect(exceptions.HomeAssistantError):
-    """Error to indicate we cannot connect."""
-    
-    def __init__(self, message="Failed to connect to the device"):
-        super().__init__(message)
-        self.message = message
-
-
-class InvalidAuth(exceptions.HomeAssistantError):
-    """Error to indicate invalid authentication."""
+class CannotConnect(HomeAssistantError):
+    """The controller could not be reached."""

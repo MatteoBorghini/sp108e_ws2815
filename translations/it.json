@@ -1,0 +1,45 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Questo controller è già configurato."
+    },
+    "error": {
+      "cannot_connect": "Impossibile raggiungere il dispositivo."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "host": "Indirizzo IP del controller",
+          "name": "Nome",
+          "segments": "Numero di segmenti",
+          "leds_per_segment": "LED per segmento",
+          "effect": "Effetto predefinito",
+          "speed": "Velocità dell'effetto"
+        }
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Indirizzo IP del controller",
+          "name": "Nome"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Impossibile comunicare con il controller all'indirizzo {host}."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "segments": "Numero di segmenti",
+          "leds_per_segment": "LED per segmento",
+          "effect": "Effetto predefinito",
+          "speed": "Velocità dell'effetto"
+        }
+      }
+    }
+  }
+}

@@ -1,47 +1,35 @@
-"""The sp108e_ws2815 integration."""
+"""SP108E WS2815 integration."""
+
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_NAME, Platform
 from homeassistant.core import HomeAssistant
-import asyncio
-from .options_flow import OptionsFlowHandler
+from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import DOMAIN
+from .pyledshop import WifiLedShopLight
 
-PLATFORMS = ["light"]
-
-
-async def async_setup(hass: HomeAssistant, config: dict):
-    """Set up the sp108e_ws2815 component."""
-    return True
+PLATFORMS = [Platform.LIGHT]
+type SP108EConfigEntry = ConfigEntry[WifiLedShopLight]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Set up sp108e_ws2815 from a config entry."""
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = entry.data.get('host')
-    
-    # Store entities by entry_id for service access
-    if "entities" not in hass.data[DOMAIN]:
-        hass.data[DOMAIN]["entities"] = {}
+async def async_setup_entry(hass: HomeAssistant, entry: SP108EConfigEntry) -> bool:
+    """Set up a controller and its light."""
+    config = {**entry.data, **entry.options}
+    try:
+        entry.runtime_data = await hass.async_add_executor_job(
+            WifiLedShopLight, entry.data[CONF_HOST], entry.data[CONF_NAME], config
+        )
+    except OSError as err:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="cannot_connect",
+            translation_placeholders={"host": entry.data[CONF_HOST]},
+        ) from err
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Unload a config entry."""
-    unload_ok = all(
-        await asyncio.gather(
-            *[
-                hass.config_entries.async_forward_entry_unload(entry, component)
-                for component in PLATFORMS
-            ]
-        )
-    )
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-
-    return unload_ok
-
-async def async_get_options_flow(config_entry):
-    return OptionsFlowHandler(config_entry)
+async def async_unload_entry(hass: HomeAssistant, entry: SP108EConfigEntry) -> bool:
+    """Unload the light platform."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

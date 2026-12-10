@@ -6,7 +6,6 @@ __all__ = [
   'WifiLedShopLight',
   'MonoEffect',
   'CustomEffect',
-  'DEFAULT_EFFECT',
   'MONO_EFFECTS',
   'PRESET_EFFECTS',
   'CUSTOM_EFFECTS',
