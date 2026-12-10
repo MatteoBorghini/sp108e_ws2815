@@ -155,7 +155,7 @@ class WifiLedShopLight:
         # If the controller is OFF while setting a new brightness value then turn it ON first
         # ! Strange behavior... this should be delegated to HA. I should not be doing this by hand... weird
         if not self._state.is_on:
-            self.send_command(Command.TOGGLE)
+            self.turn_on()
 
         _LOGGER.debug("Setting RGB to %s form %s", (r, g, b), self._ip)
         self.send_command(Command.SET_COLOR, [r, g, b])
@@ -176,7 +176,7 @@ class WifiLedShopLight:
         # If the controller is OFF while setting a new brightness value then turn it ON first
         # ! Strange behavior... this should be delegated to HA. I should not be doing this by hand... weird
         if not self._state.is_on:
-            self.send_command(Command.TOGGLE)
+            self.turn_on()
 
         _LOGGER.debug("Stting brightness to %s for %s", brightness, self._ip)
         self.send_command(Command.SET_BRIGHTNESS, [brightness])
@@ -198,8 +198,7 @@ class WifiLedShopLight:
     def set_effect(self, effect_name):
         both = {**MONO_EFFECTS, **PRESET_EFFECTS}
         if effect_name not in both:
-            _LOGGER.warning("Unknow effect: %s", effect_name)
-            return
+            raise ValueError(f"Unknown effect: {effect_name}")
         preset_id = both[effect_name]
         _LOGGER.debug("Setting effect to %s (ID: %s)", effect_name, preset_id)
 
@@ -214,17 +213,12 @@ class WifiLedShopLight:
         """Query the device for its status and update internal state."""
         if time() < self._ignore_sync_until:
             _LOGGER.debug("Skipping sync for %s: waiting for hardware to catch up", self._ip)
-            return
-        
-        try:
-            response = self.send_command(Command.SYNC, [])
-            if response:
-                self._state.update_from_sync(bytearray(response))
-                _LOGGER.debug("Synced state from device %s: %s", self._ip, self._state)
-            else:
-                _LOGGER.warning("Empty response during sync from %s", self._ip)
-        except Exception as err:
-            _LOGGER.warning("Failed to sync state from %s: %s", self._ip, err)
+            return False
+
+        response = self.send_command(Command.SYNC, [])
+        self._state.update_from_sync(bytearray(response))
+        _LOGGER.debug("Synced state from device %s: %s", self._ip, self._state)
+        return True
 
     def set_segment(self, segment):
         self.send_command(Command.SET_SEGMENT_COUNT, [segment])
@@ -233,12 +227,13 @@ class WifiLedShopLight:
         data = list(int(light_per_segment).to_bytes(2, byteorder='little'))
         self.send_command(Command.SET_LIGHTS_PER_SEGMENT, data)
 
-    def send_command(self, command, data=[]):
+    def send_command(self, command, data=None):
         """
         Open socket, send command, receive response, close socket.
         This is a blocking (synchronous) operation.
         """
-        result = None
+        if data is None:
+            data = []
         min_data_len = 3
         # Add data padding if necessary
         padded_data = data + [0] * (min_data_len - len(data))
@@ -248,33 +243,26 @@ class WifiLedShopLight:
 
         # Retry loop
         while attempts <= self._retries:
-            sock = None
             try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(self._timeout)
-                sock.connect((self._ip, self._port))
-
-                sock.sendall(bytes(raw_data))
-
-                # Check if we expect a response
-                if command in [Command.GET_ID, Command.SYNC]:
-                    result = sock.recv(1024)
-
-                # Am i fucking done?
-                return result
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(self._timeout)
+                    sock.connect((self._ip, self._port))
+                    sock.sendall(bytes(raw_data))
+                    if command == Command.SYNC:
+                        result = bytearray()
+                        while len(result) <= StatePosition.WHITE:
+                            chunk = sock.recv(1024)
+                            if not chunk:
+                                raise ConnectionError("Incomplete controller state")
+                            result.extend(chunk)
+                        return result
+                    if command == Command.GET_ID:
+                        return sock.recv(1024)
+                    return None
             
-            except (socket.timeout, OSError) as e:
+            except OSError:
                 attempts += 1
                 if attempts > self._retries:
-                    _LOGGER.error("Failed to send command to %s after %d attempts: %s", self._ip, self._retries, e)
-                    # It should not launch an exception here to not break the integration flow.
-                    # Just logging for now
-                    return None
+                    raise
                 sleep(0.1 * attempts) # Safe Backoff
-            finally:
-                if sock:
-                    try:
-                        sock.close()
-                    except Exception:
-                        pass
 

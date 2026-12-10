@@ -7,7 +7,7 @@
 [![Hardware](https://img.shields.io/badge/Hardware-SP108E-red)](https://www.amazon.com/s?k=SP108E)
 
 
-A modern, fully asynchronous Home Assistant integration for controlling **SP108E-based Wi-Fi LED controllers**.
+A Home Assistant integration for controlling **SP108E-based Wi-Fi LED controllers**. Controller communication runs in a worker thread.
 
 Designed specifically for **WS2815** and **WS2812B** strips, this integration replaces legacy YAML configurations with a robust **UI-based Config Flow**, allowing for easy setup, multi-device support, and real-time control.
 
@@ -42,6 +42,8 @@ This integration has been tested and verified with:
 ---
 
 ## 🛠 Installation
+
+Requires Home Assistant 2026.12.1 or later.
 
 ### Option 1: HACS (Recommended)
 
@@ -83,15 +85,16 @@ The easiest way to install and keep this integration updated.
 
 ### changing Options
 
-You can adjust specific settings after installation:
+After installation, choose **Configure** on the integration to change the
+segment count, LEDs per segment, default effect and speed. Saving the options
+reloads the integration and reapplies these settings to the controller.
 
-1.  Go to the device page in HA.
-2.  Click **Configure**.
-3.  Here you can change:
-    *  **Number of Segments:** Update the number of LED segments.
-    *  **Number of LEDs per Segment:** Update the number of LEDs in each segment.
-    *  **Effect Name:** Change the default effect.
-    *  **Effect Speed:** Change the default animation speed.
+To change the host or name, choose **Reconfigure** from the integration menu.
+Existing entities keep their identifiers.
+
+The integration polls the controller for its state. If it is unavailable at
+startup, Home Assistant retries setup; if communication fails later, the light
+is marked unavailable until a successful poll.
   
 
 ---

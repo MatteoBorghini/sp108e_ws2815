@@ -1,21 +1,43 @@
 {
-  "title": "SP108E WS2815 Controllore LED",
   "config": {
     "abort": {
       "already_configured": "Questo controller è già configurato."
     },
     "error": {
-      "cannot_connect": "Impossibile raggiungere il dispositivo.",
-      "invalid_auth": "Autenticazione Invalida.",
-      "unknown": "Si è verificato un errore inaspettato."
+      "cannot_connect": "Impossibile raggiungere il dispositivo."
     },
     "step": {
       "user": {
-        "title": "Connetti il tuo controller SP108E",
-        "description": "Inserisci l'indirizzo IP del controllore e un nome familiare.",
         "data": {
-          "host": "Indirizzo IP del controllore",
+          "host": "Indirizzo IP del controller",
+          "name": "Nome",
+          "segments": "Numero di segmenti",
+          "leds_per_segment": "LED per segmento",
+          "effect": "Effetto predefinito",
+          "speed": "Velocità dell'effetto"
+        }
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Indirizzo IP del controller",
           "name": "Nome"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Impossibile comunicare con il controller all'indirizzo {host}."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "segments": "Numero di segmenti",
+          "leds_per_segment": "LED per segmento",
+          "effect": "Effetto predefinito",
+          "speed": "Velocità dell'effetto"
         }
       }
     }

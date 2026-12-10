@@ -3,12 +3,13 @@
   "name": "SP108E WS2815 LED Controller",
   "version": "1.0.3",
   "config_flow": true,
-  "documentation": "https://github.com/samhstein/sp108e_ws2815",
+  "documentation": "https://github.com/MatteoBorghini/sp108e_ws2815",
   "requirements": [],
   "dependencies": [],
   "codeowners": [
     "@samhstein",
-    "MatteoBorghini"
+    "@MatteoBorghini"
   ],
+  "integration_type": "device",
   "iot_class": "local_polling"
 }

@@ -5,44 +5,32 @@ from typing import Any
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_EFFECT,
-    ATTR_HS_COLOR,
     ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
     LightEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceInfo
 
 # Internal imports
+from . import SP108EConfigEntry
 from .pyledshop import WifiLedShopLight
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 1
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: SP108EConfigEntry,
     async_add_entities: AddEntitiesCallback
 ) -> None:
     """Set up SP108E WS2815 light from a config entry."""
-    host = config_entry.data[CONF_HOST]
-    name = config_entry.data[CONF_NAME]
-    config = { **config_entry.data, **config_entry.options }
-
-    try:
-        driver = await hass.async_add_executor_job(
-            WifiLedShopLight, host, name, config
-        )
-    except Exception as err:
-        _LOGGER.error("Failed to initialize SP108E Controller at %s: %s", host, err)
-        return
-
-    # Create the entity wrapper and add it to HA
-    async_add_entities([SP108ELight(driver, config_entry)])
+    async_add_entities([SP108ELight(config_entry.runtime_data, config_entry)])
     
 class SP108ELight(LightEntity):
     """Modern implementation of SP108E light"""
@@ -53,7 +41,7 @@ class SP108ELight(LightEntity):
     _attr_color_mode = ColorMode.RGB
     _attr_supported_features = LightEntityFeature.EFFECT
 
-    def __init__(self, driver: WifiLedShopLight, entry: ConfigEntry) -> None:
+    def __init__(self, driver: WifiLedShopLight, entry: SP108EConfigEntry) -> None:
         # Initialize the light
         self._driver = driver
         self._entry = entry
@@ -105,36 +93,63 @@ class SP108ELight(LightEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the light."""
         
-        # Call the driver in the ThreadPoll, doing so will hopefully not hang the loop
-        if ATTR_BRIGHTNESS in kwargs:
-            await self.hass.async_add_executor_job(
-                self._driver.set_brightness, kwargs[ATTR_BRIGHTNESS]
-            )
-
-        if ATTR_RGB_COLOR in kwargs:
-            await self.hass.async_add_executor_job(
-                self._driver.set_rgb, kwargs[ATTR_RGB_COLOR]
-            )
-        
-        if ATTR_EFFECT in kwargs:
-            await self.hass.async_add_executor_job(
-                self._driver.set_effect, kwargs[ATTR_EFFECT]
-            )
-
-        # If no args are passed just check if the light is on. This should be standard doing of HA
-        if not kwargs:
+        try:
             await self.hass.async_add_executor_job(self._driver.turn_on)
+            if ATTR_BRIGHTNESS in kwargs:
+                await self.hass.async_add_executor_job(
+                    self._driver.set_brightness, kwargs[ATTR_BRIGHTNESS]
+                )
+            if ATTR_RGB_COLOR in kwargs:
+                await self.hass.async_add_executor_job(
+                    self._driver.set_rgb, kwargs[ATTR_RGB_COLOR]
+                )
+            if ATTR_EFFECT in kwargs:
+                await self.hass.async_add_executor_job(
+                    self._driver.set_effect, kwargs[ATTR_EFFECT]
+                )
+        except OSError as err:
+            self._set_available(False)
+            self.async_write_ha_state()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"host": self._entry.data[CONF_HOST]},
+            ) from err
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
         # Update the state in HA
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the light."""
-        await self.hass.async_add_executor_job(self._driver.turn_off)
+        try:
+            await self.hass.async_add_executor_job(self._driver.turn_off)
+        except OSError as err:
+            self._set_available(False)
+            self.async_write_ha_state()
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"host": self._entry.data[CONF_HOST]},
+            ) from err
         self.async_write_ha_state()
     
     async def async_update(self) -> None:
         """Fetch new state data for this light via polling."""
-        # This method will be called from HA automatically (every 30s depending on Host settings)
-        # Here should be safe to do a sync because we are not binding it to a controller TOGGLE command
-        await self.hass.async_add_executor_job(self._driver.sync_state)
+        try:
+            updated = await self.hass.async_add_executor_job(self._driver.sync_state)
+        except OSError:
+            self._set_available(False)
+        else:
+            if updated:
+                self._set_available(True)
+
+    def _set_available(self, available: bool) -> None:
+        """Log availability transitions once."""
+        if self.available != available:
+            if available:
+                _LOGGER.info("Controller %s is available again", self._entry.data[CONF_HOST])
+            else:
+                _LOGGER.warning("Controller %s is unavailable", self._entry.data[CONF_HOST])
+        self._attr_available = available
