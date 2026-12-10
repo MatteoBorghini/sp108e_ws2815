@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import probatio
 import pytest
 
+from homeassistant.components.light import ColorMode
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
@@ -174,3 +175,91 @@ def test_unavailable_and_recovery() -> None:
     with pytest.raises(HomeAssistantError):
         asyncio.run(light.async_turn_off())
     assert not light.available
+
+
+@pytest.fixture
+def light_with_driver():
+    """Create a light using the real state-tracking driver and mocked network."""
+    driver = WifiLedShopLight.__new__(WifiLedShopLight)
+    driver._state = WifiLedShopLightState()
+    driver._ip = "192.0.2.1"
+    driver._ignore_sync_until = 0
+    driver.send_command = MagicMock()
+    entry = SimpleNamespace(entry_id="one", data={"host": driver._ip, "name": "One"})
+    light = SP108ELight(driver, entry)
+    light.hass = SimpleNamespace(async_add_executor_job=execute_job)
+    light.async_write_ha_state = MagicMock()
+    return light, driver
+
+
+@pytest.mark.parametrize(
+    ("temperature", "expected_rgb"),
+    [(2000, (255, 137, 14)), (4000, (255, 206, 166)), (6535, (255, 255, 251))],
+)
+def test_color_temperature_is_exposed_and_sent_as_rgb(
+    light_with_driver, temperature, expected_rgb
+) -> None:
+    light, driver = light_with_driver
+    capabilities = light.capability_attributes
+    assert set(capabilities["supported_color_modes"]) == {ColorMode.RGB, ColorMode.COLOR_TEMP}
+    assert (capabilities["min_color_temp_kelvin"], capabilities["max_color_temp_kelvin"]) == (2000, 6535)
+    asyncio.run(light.async_turn_on(color_temp_kelvin=temperature))
+    driver.send_command.assert_any_call(Command.SET_COLOR, list(expected_rgb))
+    assert light.color_mode == ColorMode.COLOR_TEMP
+    assert light.color_temp_kelvin == temperature
+    assert light.state_attributes["color_temp_kelvin"] == temperature
+
+
+@pytest.mark.parametrize("change", ["rgb", "effect"])
+def test_color_or_effect_selection_exits_temperature_mode(light_with_driver, change) -> None:
+    light, driver = light_with_driver
+    asyncio.run(light.async_turn_on(color_temp_kelvin=2700))
+    if change == "rgb":
+        asyncio.run(light.async_turn_on(rgb_color=(1, 2, 3)))
+        assert driver.rgb_color == (1, 2, 3)
+    else:
+        asyncio.run(light.async_turn_on(effect="Solid (custom color)"))
+    assert light.color_mode == ColorMode.RGB
+    assert light.color_temp_kelvin is None
+
+
+@pytest.mark.parametrize("external_change", ["none", "rgb", "effect"])
+def test_temperature_state_tracks_controller_poll(light_with_driver, external_change) -> None:
+    light, driver = light_with_driver
+    asyncio.run(light.async_turn_on(color_temp_kelvin=2700))
+
+    def sync():
+        if external_change == "rgb":
+            driver._state.color = (10, 20, 30)
+        if external_change == "effect":
+            driver._state.mode = 1
+        return True
+
+    driver.sync_state = sync
+    asyncio.run(light.async_update())
+    if external_change == "none":
+        assert light.color_mode == ColorMode.COLOR_TEMP
+        assert light.color_temp_kelvin == 2700
+    else:
+        assert light.color_mode == ColorMode.RGB
+        assert light.color_temp_kelvin is None
+
+
+def test_failed_temperature_command_does_not_change_reported_temperature(light_with_driver) -> None:
+    light, driver = light_with_driver
+    asyncio.run(light.async_turn_on(color_temp_kelvin=2700))
+    driver.send_command.side_effect = OSError("offline")
+    with pytest.raises(HomeAssistantError):
+        asyncio.run(light.async_turn_on(color_temp_kelvin=4000))
+    assert light.color_temp_kelvin == 2700
+    assert not light.available
+
+
+def test_brightness_change_and_skipped_poll_keep_temperature(light_with_driver) -> None:
+    light, driver = light_with_driver
+    asyncio.run(light.async_turn_on(color_temp_kelvin=2700))
+    asyncio.run(light.async_turn_on(brightness=120))
+    driver.sync_state = lambda: False
+    asyncio.run(light.async_update())
+    assert light.color_mode == ColorMode.COLOR_TEMP
+    assert light.color_temp_kelvin == 2700

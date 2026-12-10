@@ -17,10 +17,16 @@ Designed specifically for **WS2815** and **WS2812B** strips, this integration re
 
 *   **Seamless Integration:** Fully compliant with Home Assistant's `light` platform.
 *   **Rich Control:** Toggle On/Off, adjust brightness, and control RGB + HS colors.
+*   **Color temperature:** Adjust warm-to-cool white using the Home Assistant slider (2000-6535 K).
 *   **Effect Library:** Access over **180 built-in effects** (Rainbow, Fire, Meteor, Breath, etc.) directly from the UI.
 *   **Custom Speed & auto-play:** Configure default startup effects and animation speeds.
 *   **Multi-Device Support:** Add as many controllers as you need; each is handled as a separate device.
 *   **Connection Valiadtion:** Smart config flow automatically validates network connectivity (TCP Port 8189) before adding the device.
+
+Color temperature is approximated by mixing RGB channels, not by dedicated
+warm and cool white LEDs. The displayed Kelvin value is remembered while Home
+Assistant runs, but cannot be read back from the controller. An external color
+or effect change returns the light to RGB mode.
 
 ---
 

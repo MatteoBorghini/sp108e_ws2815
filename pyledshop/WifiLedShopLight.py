@@ -17,6 +17,7 @@ from ..const import (
     DEFAULT_LEDS_PER_SEGMENT,
     DEFAULT_EFFECT_NAME,
     DEFAULT_EFFECT_SPEED,
+    SOLID_EFFECT_NAME,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -163,7 +164,7 @@ class WifiLedShopLight:
         # Update the state optimistically
         self._state.color = (r, g, b)
         # Setting a static color usually implies switching to Solid mode
-        self._state.mode = MONO_EFFECTS["Solid (custom color)"]
+        self._state.mode = MONO_EFFECTS[SOLID_EFFECT_NAME]
 
         self._ignore_sync_until = time() + 1.5 # <-- Look at declaration to know why this is here
 
