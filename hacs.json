@@ -3,9 +3,10 @@
   "content_in_root": true,
   "render_readme": true,
   "domain": "sp108e_ws2815",
-  "documentation": "https://github.com/samhstein/sp108e_ws2815",
-  "version": "0.5.0",
-  "codeowners": ["@samhstein"],
+  "documentation": "https://github.com/MatteoBorghini/sp108e_ws2815",
+  "codeowners": [
+    "@MatteoBorghini"
+  ],
   "requirements": [],
   "iot_class": "local_polling"
 }

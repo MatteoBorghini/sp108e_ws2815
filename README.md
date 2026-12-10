@@ -51,6 +51,10 @@ This integration has been tested and verified with:
 
 Requires Home Assistant 2026.12.1 or later.
 
+The integration's local icon is included in its `brand/` directory. Home
+Assistant loads local brand images automatically; if an older image remains
+visible after updating, refresh the browser cache.
+
 ### Option 1: HACS (Recommended)
 
 The easiest way to install and keep this integration updated.
